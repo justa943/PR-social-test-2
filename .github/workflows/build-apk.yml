@@ -42,7 +42,6 @@ jobs:
           python3 - <<'PY'
           import os, zipfile, urllib.request, shutil
           url = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-          zipfile.ZipFile("/tmp/ct.zip", "wb").close()  # noop, keep name
           urllib.request.urlretrieve(url, "/tmp/ct.zip")
           os.makedirs("/tmp/cts", exist_ok=True)
           with zipfile.ZipFile("/tmp/ct.zip") as z:
