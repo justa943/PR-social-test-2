@@ -86,7 +86,7 @@ jobs:
           echo "== 5/5 Building =="
           export PATH="/home/user/.venv/bin:$PATH"
           cd /home/user/hostcwd
-          buildozer -v android debug
+          yes | buildozer -v android debug
           SH
 
       - name: Build APK (single container, all fixes applied)
