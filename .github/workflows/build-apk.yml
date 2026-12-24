@@ -38,13 +38,24 @@ jobs:
           SDK=/home/user/.buildozer/android/platform/android-sdk
           NEWT="$SDK/cmdline-tools/latest/bin/sdkmanager"
 
-          echo "== 1/5 Installing Google's current cmdline-tools =="
-          cd /tmp
-          curl -sSLo ct.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -qo ct.zip
-          mkdir -p "$SDK/cmdline-tools"
-          rm -rf "$SDK/cmdline-tools/latest"
-          mv cmdline-tools "$SDK/cmdline-tools/latest"
+          echo "== 1/5 Installing Google's current cmdline-tools (python3, no curl) =="
+          python3 - <<'PY'
+          import os, zipfile, urllib.request, shutil
+          url = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+          zipfile.ZipFile("/tmp/ct.zip", "wb").close()  # noop, keep name
+          urllib.request.urlretrieve(url, "/tmp/ct.zip")
+          os.makedirs("/tmp/cts", exist_ok=True)
+          with zipfile.ZipFile("/tmp/ct.zip") as z:
+              z.extractall("/tmp/cts")
+          sdk = os.environ["SDK"]
+          dest = os.path.join(sdk, "cmdline-tools")
+          os.makedirs(dest, exist_ok=True)
+          latest = os.path.join(dest, "latest")
+          if os.path.exists(latest):
+              shutil.rmtree(latest)
+          shutil.move("/tmp/cts/cmdline-tools", latest)
+          print("cmdline-tools installed at", latest)
+          PY
 
           echo "== 2/5 Java =="
           if ! command -v java >/dev/null 2>&1; then
@@ -53,6 +64,7 @@ jobs:
           fi
 
           echo "== 3/5 Licenses + pre-install stable packages =="
+          export SDK
           yes | "$NEWT" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
           "$NEWT" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0" "platforms;android-33" >/dev/null 2>&1 || true
 
@@ -81,6 +93,7 @@ jobs:
       - name: Build APK (single container, all fixes applied)
         run: |
           docker run --rm --user root \
+            --env SDK=/home/user/.buildozer/android/platform/android-sdk \
             --volume "$PWD":/home/user/hostcwd \
             --entrypoint bash \
             kivy/buildozer:latest /home/user/hostcwd/build.sh
