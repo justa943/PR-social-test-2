@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Write buildozer.spec
+      - name: Write buildozer.spec + build script
         run: |
           cat > buildozer.spec << 'SPEC'
           [app]
@@ -26,37 +26,67 @@ jobs:
           android.api = 33
           android.minapi = 24
           android.archs = arm64-v8a
-          android.build_tools_version = 34.0.0
 
           [buildozer]
           log_level = 2
           warn_on_root = 1
           SPEC
 
-      - name: Pre-install stable build-tools + accept licenses (inside image)
+          cat > build.sh << 'SH'
+          #!/bin/bash
+          set -e
+          SDK=/home/user/.buildozer/android/platform/android-sdk
+          NEWT="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          echo "== 1/5 Installing Google's current cmdline-tools =="
+          cd /tmp
+          curl -sSLo ct.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -qo ct.zip
+          mkdir -p "$SDK/cmdline-tools"
+          rm -rf "$SDK/cmdline-tools/latest"
+          mv cmdline-tools "$SDK/cmdline-tools/latest"
+
+          echo "== 2/5 Java =="
+          if ! command -v java >/dev/null 2>&1; then
+            apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless >/dev/null
+            export JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
+          fi
+
+          echo "== 3/5 Licenses + pre-install stable packages =="
+          yes | "$NEWT" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          "$NEWT" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0" "platforms;android-33" >/dev/null 2>&1 || true
+
+          echo "== 4/5 Shim broken legacy sdkmanager -> modern one =="
+          mkdir -p "$SDK/tools/bin"
+          cat > "$SDK/tools/bin/sdkmanager" <<EOF
+          #!/bin/bash
+          args=()
+          for a in "\$@"; do
+            case "\$a" in
+              build-tools\;*) args+=("build-tools;34.0.0");;
+              tools) ;;
+              *) args+=("\$a");;
+            esac
+          done
+          exec $NEWT "\${args[@]}"
+          EOF
+          chmod +x "$SDK/tools/bin/sdkmanager"
+
+          echo "== 5/5 Building =="
+          export PATH="/home/user/.venv/bin:$PATH"
+          cd /home/user/hostcwd
+          buildozer -v android debug
+          SH
+
+      - name: Build APK (single container, all fixes applied)
         run: |
-          docker run --rm \
-            --env "USER=$(id -un)" \
+          docker run --rm --user root \
             --volume "$PWD":/home/user/hostcwd \
             --entrypoint bash \
-            kivy/buildozer:latest -c '
-              set -x
-              SDK=/home/user/.buildozer/android/platform/android-sdk
-              yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
-              "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "build-tools;34.0.0" > /dev/null || true
-              ls "$SDK/build-tools" || true
-            '
-
-      - name: Build debug APK
-        run: |
-          docker run --rm \
-            --env "USER=$(id -un)" \
-            --volume "$PWD":/home/user/hostcwd \
-            kivy/buildozer:latest android debug
+            kivy/buildozer:latest /home/user/hostcwd/build.sh
 
       - name: Fix ownership of build output
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" . 2>/dev/null || true
+        run: sudo chown -R "$(id -u):$(id -g)" . 2>/dev/null || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
