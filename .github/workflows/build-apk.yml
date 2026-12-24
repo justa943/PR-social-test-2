@@ -26,13 +26,28 @@ jobs:
           android.api = 33
           android.minapi = 24
           android.archs = arm64-v8a
+          android.build_tools_version = 34.0.0
 
           [buildozer]
           log_level = 2
           warn_on_root = 1
           SPEC
 
-      - name: Build debug APK (official buildozer image, SDK preinstalled)
+      - name: Pre-install stable build-tools + accept licenses (inside image)
+        run: |
+          docker run --rm \
+            --env "USER=$(id -un)" \
+            --volume "$PWD":/home/user/hostcwd \
+            --entrypoint bash \
+            kivy/buildozer:latest -c '
+              set -x
+              SDK=/home/user/.buildozer/android/platform/android-sdk
+              yes | "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+              "$SDK/tools/bin/sdkmanager" --sdk_root="$SDK" "build-tools;34.0.0" > /dev/null || true
+              ls "$SDK/build-tools" || true
+            '
+
+      - name: Build debug APK
         run: |
           docker run --rm \
             --env "USER=$(id -un)" \
