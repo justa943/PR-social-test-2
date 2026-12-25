@@ -27,8 +27,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -82,8 +86,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // ---- crash catcher: write any crash to a file, show it next launch ----
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                StringWriter sw = new StringWriter();
+                e.printStackTrace(new PrintWriter(sw));
+                FileOutputStream f = openFileOutput("crash.txt", MODE_PRIVATE);
+                f.write(sw.toString().getBytes(StandardCharsets.UTF_8));
+                f.close();
+            } catch (Exception ignored) { }
+            System.exit(2);
+        });
+
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(null, true);
 
         int p = dp(10);
         LinearLayout.LayoutParams match = new LinearLayout.LayoutParams(-1, -2);
@@ -141,6 +157,7 @@ public class MainActivity extends Activity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setUserAgentString(UA);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // pass web, not null
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView v, String url) {
@@ -166,6 +183,23 @@ public class MainActivity extends Activity {
         root.addView(main, new FrameLayout.LayoutParams(-1, -1));
         root.addView(webHolder, new FrameLayout.LayoutParams(-1, dp(1)));
         setContentView(root);
+
+        // ---- if previous run crashed, show the error right in the log ----
+        File crash = new File(getFilesDir(), "crash.txt");
+        if (crash.exists() && crash.length() > 0) {
+            try {
+                BufferedReader br = new BufferedReader(new InputStreamReader(openFileInput("crash.txt")));
+                StringBuilder sb = new StringBuilder();
+                String l;
+                while ((l = br.readLine()) != null)
+                    if (l.contains("Exception") || l.startsWith("Caused by")
+                            || l.contains("at com.prsocial")) sb.append(l).append('\n');
+                br.close();
+                if (sb.length() > 0)
+                    log("PREVIOUS CRASH:\n" + sb + "\n(send this to developer, then clear below)");
+            } catch (Exception ignored) { }
+            try { crash.delete(); } catch (Exception ignored) { }
+        }
     }
 
     private int dp(float v) {
@@ -359,7 +393,7 @@ public class MainActivity extends Activity {
         ui.post(() -> {
             String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
             String cur = tvLog.getText().toString() + "\n" + stamp + " " + line;
-            if (cur.length() > 15000) cur = cur.substring(cur.length() - 15000);
+            if (cur.length() > 20000) cur = cur.substring(cur.length() - 20000);
             tvLog.setText(cur);
             scrLog.post(() -> scrLog.fullScroll(View.FOCUS_DOWN));
         });
