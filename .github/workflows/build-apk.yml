@@ -10,100 +10,90 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Write buildozer.spec + build script
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Create Gradle project around MainActivity.java
         run: |
-          cat > buildozer.spec << 'SPEC'
-          [app]
-          title = PR Social Worker
-          package.name = prsocialworker
-          package.domain = com.prsocial
-          source.dir = .
-          source.include_exts = py
-          version = 1.0.0
-          requirements = python3,kivy
-          orientation = portrait
-          fullscreen = 0
-          android.api = 33
-          android.minapi = 24
-          android.archs = arm64-v8a
+          mkdir -p app/src/main/java/com/prsocial/worker
+          cp MainActivity.java app/src/main/java/com/prsocial/worker/MainActivity.java
 
-          [buildozer]
-          log_level = 2
-          warn_on_root = 1
-          SPEC
-
-          cat > build.sh << 'SH'
-          #!/bin/bash
-          set -e
-          SDK=/home/user/.buildozer/android/platform/android-sdk
-          NEWT="$SDK/cmdline-tools/latest/bin/sdkmanager"
-
-          echo "== 1/5 Installing Google's current cmdline-tools (python3, no curl) =="
-          python3 - <<'PY'
-          import os, zipfile, urllib.request, shutil
-          url = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-          urllib.request.urlretrieve(url, "/tmp/ct.zip")
-          os.makedirs("/tmp/cts", exist_ok=True)
-          with zipfile.ZipFile("/tmp/ct.zip") as z:
-              z.extractall("/tmp/cts")
-          sdk = os.environ["SDK"]
-          dest = os.path.join(sdk, "cmdline-tools")
-          os.makedirs(dest, exist_ok=True)
-          latest = os.path.join(dest, "latest")
-          if os.path.exists(latest):
-              shutil.rmtree(latest)
-          shutil.move("/tmp/cts/cmdline-tools", latest)
-          print("cmdline-tools installed at", latest)
-          PY
-
-          echo "== 2/5 Java =="
-          if ! command -v java >/dev/null 2>&1; then
-            apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless >/dev/null
-            export JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
-          fi
-
-          echo "== 3/5 Licenses + pre-install stable packages =="
-          export SDK
-          yes | "$NEWT" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
-          "$NEWT" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0" "platforms;android-33" >/dev/null 2>&1 || true
-
-          echo "== 4/5 Shim broken legacy sdkmanager -> modern one =="
-          mkdir -p "$SDK/tools/bin"
-          cat > "$SDK/tools/bin/sdkmanager" <<EOF
-          #!/bin/bash
-          args=()
-          for a in "\$@"; do
-            case "\$a" in
-              build-tools\;*) args+=("build-tools;34.0.0");;
-              tools) ;;
-              *) args+=("\$a");;
-            esac
-          done
-          exec $NEWT "\${args[@]}"
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "PRSocialWorker"
+          include ':app'
           EOF
-          chmod +x "$SDK/tools/bin/sdkmanager"
 
-          echo "== 5/5 Building =="
-          export PATH="/home/user/.venv/bin:$PATH"
-          cd /home/user/hostcwd
-          yes | buildozer -v android debug
-          SH
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
 
-      - name: Build APK (single container, all fixes applied)
-        run: |
-          docker run --rm --user root \
-            --env HOME=/home/user \
-            --env BUILDOZER_ALLOW_ROOT=1 \
-            --env SDK=/home/user/.buildozer/android/platform/android-sdk \
-            --volume "$PWD":/home/user/hostcwd \
-            --entrypoint bash \
-            kivy/buildozer:latest /home/user/hostcwd/build.sh
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.prsocial.worker'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.prsocial.worker"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+          }
+          EOF
 
-      - name: Fix ownership of build output
-        run: sudo chown -R "$(id -u):$(id -g)" . 2>/dev/null || true
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="PR.SOCIAL Worker">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: prsocial-worker-apk
-          path: bin/*.apk
+          name: pr-social-worker-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
