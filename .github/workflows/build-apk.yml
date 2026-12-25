@@ -92,6 +92,7 @@ jobs:
       - name: Build APK (single container, all fixes applied)
         run: |
           docker run --rm --user root \
+            --env HOME=/home/user \
             --env BUILDOZER_ALLOW_ROOT=1 \
             --env SDK=/home/user/.buildozer/android/platform/android-sdk \
             --volume "$PWD":/home/user/hostcwd \
