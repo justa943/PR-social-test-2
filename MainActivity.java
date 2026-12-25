@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
 
     private static final String BASE = "https://api.pr.social/api/v1";
-    private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    private static final String UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
     private static final String JS_LIKE = "(function(){var e=document.querySelector('svg[aria-label=\"Like\"]')||document.querySelector('div[aria-label=\"Like\"]');if(e){var b=e.closest('button')||e;b.click();return 'clicked';}return 'notfound';})()";
     private static final String JS_LIKE_DONE = "((document.querySelector('svg[aria-label=\"Unlike\"]')||document.querySelector('div[aria-label=\"Unlike\"]'))?'yes':'no')";
@@ -157,7 +157,10 @@ public class MainActivity extends Activity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setUserAgentString(UA);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // pass web, not null
+        ws.setUseWideViewPort(false);
+        ws.setLoadWithOverviewMode(true);
+        ws.setTextZoom(100);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView v, String url) {
@@ -196,7 +199,7 @@ public class MainActivity extends Activity {
                             || l.contains("at com.prsocial")) sb.append(l).append('\n');
                 br.close();
                 if (sb.length() > 0)
-                    log("PREVIOUS CRASH:\n" + sb + "\n(send this to developer, then clear below)");
+                    log("PREVIOUS CRASH:\n" + sb + "\n(send this to developer)");
             } catch (Exception ignored) { }
             try { crash.delete(); } catch (Exception ignored) { }
         }
@@ -204,6 +207,17 @@ public class MainActivity extends Activity {
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webHolder.getHeight() > dp(10) && web.canGoBack()) {
+            web.goBack();
+        } else if (webHolder.getHeight() > dp(10)) {
+            shrinkBrowser();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private void openLogin() {
@@ -467,14 +481,4 @@ public class MainActivity extends Activity {
     private void sleepMs(long ms) {
         long end = System.currentTimeMillis() + ms;
         while (!stopAll) {
-            long left = end - System.currentTimeMillis();
-            if (left <= 0) return;
-            try {
-                Thread.sleep(Math.min(5000, left));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-    }
-}
+            long left = end - System.currentTi
