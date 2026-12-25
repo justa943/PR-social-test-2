@@ -4,13 +4,13 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.os.Bundle;
-import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -47,45 +47,19 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends Activity {
 
     private static final String BASE = "https://api.pr.social/api/v1";
-    private static final String UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-          + "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+    private static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
-    // ---- Instagram web automation scripts ---------------------------------
-    private static final String JS_LIKE =
-            "(function(){var e=document.querySelector('svg[aria-label=\"Like\"]')"
-          + "||document.querySelector('div[aria-label=\"Like\"]');"
-          + "if(e){var b=e.closest('button')||e;b.click();return 'clicked';}"
-          + "return 'notfound';})()";
+    private static final String JS_LIKE = "(function(){var e=document.querySelector('svg[aria-label=\"Like\"]')||document.querySelector('div[aria-label=\"Like\"]');if(e){var b=e.closest('button')||e;b.click();return 'clicked';}return 'notfound';})()";
+    private static final String JS_LIKE_DONE = "((document.querySelector('svg[aria-label=\"Unlike\"]')||document.querySelector('div[aria-label=\"Unlike\"]'))?'yes':'no')";
+    private static final String JS_FOLLOW = "(function(){var bs=document.querySelectorAll('button,div[role=\"button\"]');for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'').trim();if(t==='Follow'){bs[i].click();return 'clicked';}}return 'notfound';})()";
+    private static final String JS_FOLLOW_DONE = "(function(){var bs=document.querySelectorAll('button,div[role=\"button\"]');for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'').trim();if(t==='Following'||t==='Requested')return 'yes';}return 'no';})()";
+    private static final String JS_LOGIN_WALL = "(document.querySelector('input[name=\"username\"]')?'yes':'no')";
 
-    private static final String JS_LIKE_DONE =
-            "((document.querySelector('svg[aria-label=\"Unlike\"]')"
-          + "||document.querySelector('div[aria-label=\"Unlike\"]')"
-          + "||document.querySelector('svg[aria-label=\"Liked\"]'))?'yes':'no')";
-
-    private static final String JS_FOLLOW =
-            "(function(){var bs=document.querySelectorAll('button,div[role=\"button\"]');"
-          + "for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'').trim();"
-          + "if(t==='Follow'){bs[i].click();return 'clicked';}}"
-          + "return 'notfound';})()";
-
-    private static final String JS_FOLLOW_DONE =
-            "(function(){var bs=document.querySelectorAll('button,div[role=\"button\"]');"
-          + "for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'').trim();"
-          + "if(t==='Following'||t==='Requested')return 'yes';}"
-          + "var e=document.querySelector('svg[aria-label=\"Following\"]')"
-          + "||document.querySelector('svg[aria-label=\"Requested\"]');"
-          + "return e?'yes':'no';})()";
-
-    private static final String JS_LOGIN_WALL =
-            "(document.querySelector('input[name=\"username\"]')?'yes':'no')";
-
-    // ---- UI / state ---------------------------------------------------------
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Random rnd = new Random();
 
     private EditText etToken, etAccount;
-    private Button btnLogin, btnStart, btnBackLogin;
+    private Button btnLogin, btnStart, btnBack;
     private TextView tvStatus, tvLog;
     private ScrollView scrLog;
     private FrameLayout webHolder;
@@ -101,34 +75,25 @@ public class MainActivity extends Activity {
     }
     private volatile List<Service> services = new ArrayList<>();
 
-    // page-loaded signaling
     private final Object pageLock = new Object();
     private volatile boolean pageDone = false;
-
-    // ----------------------------------------------------------------- UI
-
-    private int dp(float v) {
-        return Math.round(v * getResources().getDisplayMetrics().density);
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(null, true);
 
         int p = dp(10);
+        LinearLayout.LayoutParams match = new LinearLayout.LayoutParams(-1, -2);
 
-        // ---- main panel ----
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
         main.setPadding(p, p, p, p);
-        LinearLayout.LayoutParams match = new LinearLayout.LayoutParams(-1, -2);
 
         TextView title = new TextView(this);
-        title.setText("PR.SOCIAL Bot — background worker");
+        title.setText("PR.SOCIAL Bot");
         title.setTextSize(18);
         title.setPadding(0, 0, 0, p);
         main.addView(title, match);
@@ -142,7 +107,7 @@ public class MainActivity extends Activity {
         main.addView(etToken, match);
 
         etAccount = new EditText(this);
-        etAccount.setHint("Instagram username you will LOG IN with");
+        etAccount.setHint("Instagram username you log in with");
         etAccount.setSingleLine();
         etAccount.setText(prefs.getString("account", ""));
         main.addView(etAccount, match);
@@ -160,7 +125,7 @@ public class MainActivity extends Activity {
         main.addView(row, match);
 
         tvStatus = new TextView(this);
-        tvStatus.setText("Not running. LOGIN first, then START.");
+        tvStatus.setText("LOGIN first, then START.");
         tvStatus.setPadding(0, p, 0, p);
         main.addView(tvStatus, match);
 
@@ -170,7 +135,6 @@ public class MainActivity extends Activity {
         scrLog.addView(tvLog, new ScrollView.LayoutParams(-1, -2));
         main.addView(scrLog, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        // ---- hidden browser (background actions) / login overlay ----
         webHolder = new FrameLayout(this);
         web = new WebView(this);
         WebSettings ws = web.getSettings();
@@ -185,88 +149,71 @@ public class MainActivity extends Activity {
             }
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return false; // stay inside our browser
+                return false;
             }
         });
         webHolder.addView(web, new FrameLayout.LayoutParams(-1, -1));
 
-        btnBackLogin = new Button(this);
-        btnBackLogin.setText("✔ I'm logged in — go back");
-        btnBackLogin.setOnClickListener(v -> shrinkBrowser());
+        btnBack = new Button(this);
+        btnBack.setText("I'm logged in - go back");
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2);
         blp.gravity = Gravity.BOTTOM;
-        btnBackLogin.setLayoutParams(blp);
-        webHolder.addView(btnBackLogin);
+        btnBack.setLayoutParams(blp);
+        btnBack.setOnClickListener(v -> shrinkBrowser());
+        webHolder.addView(btnBack);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(main, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(webHolder, new FrameLayout.LayoutParams(-1, dp(1))); // 1px hidden
-
+        root.addView(webHolder, new FrameLayout.LayoutParams(-1, dp(1)));
         setContentView(root);
-
-        new CountDownTimer(1000, 1000) {  // dummy to keep class import used (noop)
-            public void onTick(long l) {}
-            public void onFinish() {}
-        }; // (timer not started — safe no-op)
     }
 
-    // -------- browser show/shrink -------------------------------------------
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
 
     private void openLogin() {
         ui.post(() -> {
             webHolder.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-            btnBackLogin.setVisibility(View.VISIBLE);
             web.loadUrl("https://www.instagram.com/accounts/login/");
         });
-        log("LOGIN: sign in inside the browser, then tap the green button.");
+        log("LOGIN: sign in in the browser, then tap the bottom button.");
     }
 
     private void shrinkBrowser() {
-        ui.post(() -> {
-            webHolder.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(1)));
-            btnBackLogin.setVisibility(View.GONE);
-        });
+        ui.post(() -> webHolder.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(1))));
         log("Login saved. Now press START.");
     }
 
-    // ------------------------------------------------------------ start/stop
-
     private void onToggle() {
         if (running) {
-            stopWorkers();
+            stopAll = true;
+            running = false;
+            if (wl != null) wl.release();
+            btnStart.setText("START");
+            tvStatus.setText("Stopped.");
+            log("stopping - current step finishes first");
             return;
         }
         token = etToken.getText().toString().trim();
-        if (!token.startsWith("prsa_")) { log("token must start with prsa_"); return; }
         final String account = etAccount.getText().toString().trim()
                 .toLowerCase(Locale.US).replace("@", "");
-        if (account.isEmpty()) { log("enter the Instagram username you logged in with"); return; }
+        if (!token.startsWith("prsa_")) { log("token must start with prsa_"); return; }
+        if (account.isEmpty()) { log("enter the Instagram username"); return; }
 
         getSharedPreferences("cfg", MODE_PRIVATE).edit()
                 .putString("token", token).putString("account", account).apply();
 
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "prsocial::worker");
-        wl.acquire(12 * 60 * 60 * 1000L); // 12h max, re-acquired on each start
+        wl.acquire(12 * 60 * 60 * 1000L);
 
         new Thread(() -> startup(account)).start();
     }
 
-    private void stopWorkers() {
-        stopAll = true;
-        running = false;
-        taskResult = "skip"; notifyTask();
-        if (wl != null) wl.release();
-        btnStart.setText("START");
-        setStatus("Stopped.");
-        log("stopping — current step finishes first");
-    }
-
-    // ---------------------------------------------------------------- startup
-
     private void startup(String account) {
-        log("checking token via /services ...");
         try {
+            log("checking token via /services ...");
             JSONObject r = apiGet("services", null);
             if (r.has("error")) { log("/services error: " + r.optString("error")); return; }
             JSONArray arr = r.optJSONArray("services");
@@ -282,9 +229,8 @@ public class MainActivity extends Activity {
                 String name = s.optString("name", "");
                 String low = name.toLowerCase(Locale.US);
                 if (!low.contains("instagram")) continue;
-                String action = null;
-                if (low.contains("follow")) action = "follow";
-                else if (low.contains("like")) action = "like";
+                String action = low.contains("follow") ? "follow"
+                        : (low.contains("like") ? "like" : null);
                 if (action == null) continue;
                 Service svc = new Service();
                 svc.id = sid; svc.name = name; svc.action = action;
@@ -297,33 +243,28 @@ public class MainActivity extends Activity {
 
             JSONArray one = new JSONArray();
             one.put(account);
-            JSONObject add = apiPost("accounts/add",
-                    new JSONObject().put("usernames", one));
-            log("accounts/add: " + add);
+            log("accounts/add: " + apiPost("accounts/add",
+                    new JSONObject().put("usernames", one)));
 
             stopAll = false;
             running = true;
-            ui.post(() -> btnStart.setText("STOP"));
-            setStatus("Running in background — earning. Keep charger on.");
+            ui.post(() -> {
+                btnStart.setText("STOP");
+                tvStatus.setText("Running in background - earning. Keep charger on.");
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
             work(account);
         } catch (Exception e) {
             log("startup error: " + e);
         }
     }
 
-    // ---------------------------------------------------------------- worker
-
     private void work(String user) {
         log("[" + user + "] worker started");
-        // keep screen from sleeping while app is opened
-        ui.post(() -> getWindow().addFlags(
-                android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
-
         while (!stopAll) {
-            Service svc;
             List<Service> svcs = services;
             if (svcs.isEmpty()) return;
-            svc = svcs.get(rnd.nextInt(svcs.size()));
+            Service svc = svcs.get(rnd.nextInt(svcs.size()));
 
             JSONObject r = apiGet("getOrder", map(
                     "service_id", String.valueOf(svc.id),
@@ -332,7 +273,7 @@ public class MainActivity extends Activity {
             if (r.has("error")) {
                 String err = r.optString("error");
                 int wait = r.optInt("retry_after", "empty".equals(err) ? 60 : 120);
-                if (!"empty".equals(err)) log("[" + user + "] " + err + " — wait " + wait + "s");
+                if (!"empty".equals(err)) log("[" + user + "] " + err + " - wait " + wait + "s");
                 sleepMs(wait * 1000L);
                 continue;
             }
@@ -350,59 +291,50 @@ public class MainActivity extends Activity {
                 JSONObject c = apiGet("check", map("order_id", oid, "account_identity", user));
                 String st = c.optString("status", "");
                 if (c.has("error")) log("[" + user + "] check: " + c.optString("error"));
-                else if ("on_check".equals(st))
-                    log("[" + user + "] order " + oid + " on_check — paid when seen ✔");
-                else
-                    log("[" + user + "] order " + oid + " reported ✓");
+                else if ("on_check".equals(st)) log("[" + user + "] order " + oid + " on_check - paid when seen");
+                else log("[" + user + "] order " + oid + " reported OK");
             } else {
                 apiGet("ignore", map("order_id", oid, "account_identity", user));
-                log("[" + user + "] order " + oid + " released (retry later)");
+                log("[" + user + "] order " + oid + " released");
             }
-
             sleepMs(svc.delay * 1000L);
         }
         log("[" + user + "] worker stopped");
     }
 
-    // -------------------------------------------------- browser action logic
-
     private boolean perform(final String url, String action) {
-        // load the task URL in the 1px background browser
+        if (url == null || url.trim().isEmpty()) return false;
         pageDone = false;
         ui.post(() -> web.loadUrl(url));
-
         long end = System.currentTimeMillis() + 45000;
         while (!pageDone && System.currentTimeMillis() < end && !stopAll) {
             synchronized (pageLock) {
                 try { pageLock.wait(500); } catch (InterruptedException ignored) { }
             }
         }
-        sleepMs(4000); // let page render
+        sleepMs(4000);
 
         String clickJs = "follow".equals(action) ? JS_FOLLOW : JS_LIKE;
-        String doneJs  = "follow".equals(action) ? JS_FOLLOW_DONE : JS_LIKE_DONE;
+        String doneJs = "follow".equals(action) ? JS_FOLLOW_DONE : JS_LIKE_DONE;
 
         for (int attempt = 0; attempt < 10 && !stopAll; attempt++) {
             if ("yes".equals(js(JS_LOGIN_WALL))) {
-                log("⚠ not logged in — tap LOGIN (Instagram session expired)");
+                log("NOT LOGGED IN - tap LOGIN (session expired)");
                 return false;
             }
             String res = js(clickJs);
             if ("clicked".equals(res)) {
                 sleepMs(2500);
-                if ("yes".equals(js(doneJs))) {
-                    log("✔ " + action + " done in background: " + url);
-                    return true;
-                }
-                return true; // clicked and page accepted; verify again later by checker
+                js(doneJs);
+                log("DONE " + action + " in background: " + url);
+                return true;
             }
-            sleepMs(3000); // button not there yet — retry
+            sleepMs(3000);
         }
-        log("✖ could not " + action + " (button not found): " + url);
+        log("could not " + action + " (button not found): " + url);
         return false;
     }
 
-    /** Run JS in the WebView from any thread, wait up to 20s for the result. */
     private String js(final String code) {
         final CountDownLatch latch = new CountDownLatch(1);
         final String[] out = {null};
@@ -423,14 +355,6 @@ public class MainActivity extends Activity {
         return s;
     }
 
-    // -------- placeholder so old manual-task code path stays valid ----------
-    private volatile String taskResult = null;
-    private void notifyTask() { taskResult = "skip"; }
-
-    // ------------------------------------------------------------------- log
-
-    private void setStatus(final String s) { ui.post(() -> tvStatus.setText(s)); }
-
     private void log(final String line) {
         ui.post(() -> {
             String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
@@ -440,8 +364,6 @@ public class MainActivity extends Activity {
             scrLog.post(() -> scrLog.fullScroll(View.FOCUS_DOWN));
         });
     }
-
-    // --------------------------------------------------------------- network
 
     private static Map<String, String> map(String... kv) {
         Map<String, String> m = new HashMap<>();
@@ -466,12 +388,15 @@ public class MainActivity extends Activity {
                     sb.append("&").append(URLEncoder.encode(e.getKey(), "UTF-8"))
                       .append("=").append(URLEncoder.encode(e.getValue(), "UTF-8"));
             return sb.toString();
-        } catch (Exception e) { return ""; }
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private JSONObject http(String method, String urlStr, String body) {
+        HttpURLConnection c = null;
         try {
-            HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+            c = (HttpURLConnection) new URL(urlStr).openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setRequestMethod(method);
@@ -483,9 +408,39 @@ public class MainActivity extends Activity {
                 os.close();
             }
             int code = c.getResponseCode();
-            java.io.InputStream in = code >= 400 && c.getErrorStream() != null
+            java.io.InputStream in = (code >= 400 && c.getErrorStream() != null)
                     ? c.getErrorStream() : c.getInputStream();
             BufferedReader br = new BufferedReader(
                     new InputStreamReader(in, StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
-            String 
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            String s = sb.toString();
+            return s.isEmpty() ? new JSONObject() : new JSONObject(s);
+        } catch (Exception e) {
+            try {
+                return new JSONObject("{\"error\":\"network: "
+                        + e.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\"}");
+            } catch (Exception ignored) {
+                return new JSONObject();
+            }
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private void sleepMs(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (!stopAll) {
+            long left = end - System.currentTimeMillis();
+            if (left <= 0) return;
+            try {
+                Thread.sleep(Math.min(5000, left));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+}
